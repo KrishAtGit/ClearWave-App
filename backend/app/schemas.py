@@ -1,6 +1,6 @@
-from typing import Literal
+from typing import Annotated, Literal
 import uuid 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, HttpUrl, StringConstraints, UrlConstraints
 from datetime import datetime
 
 # health check endpoint return to frontend values
@@ -28,6 +28,23 @@ class ClaimOut(BaseModel):
     created_at: datetime
 
 
+class ProposalIn(BaseModel):
+    recipient_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    recipient_email: EmailStr
+    amount: float = Field(ge=0.01, le=1_000_000_000, allow_inf_nan=False)
+    # https only: the link ends up in an email asking someone for money
+    payment_url: Annotated[HttpUrl, UrlConstraints(max_length=500, allowed_schemes=["https"])]
+    message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5000)]
+    sent: bool = False
+
+class ProposalOut(BaseModel):
+    recipient_name: str
+    recipient_email: str
+    amount: float
+    payment_url: str
+    message: str
+    sent_at: datetime | None
+
 class MatchOut(BaseModel):
     id: uuid.UUID
     title: str
@@ -44,6 +61,7 @@ class MatchOut(BaseModel):
     streams: int | None
     share_percent: float | None
     estimated_value: float | None = None 
+    proposal: ProposalOut | None = None
 
 class ClaimDetail(ClaimOut):
     audio_url: str

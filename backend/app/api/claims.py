@@ -6,8 +6,9 @@ from fastapi import APIRouter, BackgroundTasks, Form, HTTPException, Request,Res
 from sqlalchemy import select, update
 from app.api.deps import CurrentUser, DbSession
 from app.audio import detect_audio
-from app.models import Claim, User, Match
-from app.schemas import ClaimDetail, ClaimOut, MatchOut, EstimateIn
+from app.models import Claim, User, Match, Proposal
+from app.schemas import ClaimDetail, ClaimOut, MatchOut, EstimateIn, ProposalIn
+from app.security import now
 from app.jobs import match_claim
 from app.royalties import PAYOUT_SOURCE, estimate_value
 
@@ -26,6 +27,16 @@ async def get_own_claim(db: DbSession, user: User, claim_id: uuid.UUID) -> Claim
             detail="Claim not found"
         )
     return claim
+
+async def get_own_match(db: DbSession, user: User, claim_id: uuid.UUID, match_id: uuid.UUID) -> Match:
+    claim = await get_own_claim(db, user, claim_id)
+    match = await db.scalar(select(Match).where(Match.id == match_id, Match.claim_id == claim.id))
+    if match is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Match not found"
+        )
+    return match
 
 # helper - builds api of a match with its estimate calculated from stored inputs
 def to_match_out(match: Match, payout_per_stream: float) -> MatchOut:
@@ -168,15 +179,32 @@ async def update_match_estimate(
     db: DbSession,
     request: Request,
 ) -> MatchOut:
-    claim = await get_own_claim(db, user, claim_id)
-    match = await db.scalar(select(Match).where(Match.id == match_id, Match.claim_id == claim.id))
-    if match is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Match not found"
-        )
+    match = await get_own_match(db, user, claim_id, match_id)
     match.streams = body.streams
     match.share_percent = body.share_percent
+    await db.commit()
+    return to_match_out(match, request.app.state.settings.payout_per_stream)
+
+# The user sends the email from their own mailbox, so replies reach them and strangers can't send mail through us.
+# `sent` is therefore what the user tells us. Saving without it turns the proposal back into a draft.
+@router.put("/{claim_id}/matches/{match_id}/proposal", response_model=MatchOut)
+async def save_proposal(
+    claim_id: uuid.UUID,
+    match_id: uuid.UUID,
+    body: ProposalIn,
+    user: CurrentUser,
+    db: DbSession,
+    request: Request,
+) -> MatchOut:
+    match = await get_own_match(db, user, claim_id, match_id)
+    if match.proposal is None:
+        match.proposal = Proposal()
+    match.proposal.recipient_name = body.recipient_name
+    match.proposal.recipient_email = body.recipient_email
+    match.proposal.amount = round(body.amount, 2)
+    match.proposal.payment_url = str(body.payment_url)
+    match.proposal.message = body.message
+    match.proposal.sent_at = now() if body.sent else None
     await db.commit()
     return to_match_out(match, request.app.state.settings.payout_per_stream)
 

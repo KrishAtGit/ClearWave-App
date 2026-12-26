@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import JSON, Float, DateTime, ForeignKey, String, func, Integer, BigInteger
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import JSON, Float, DateTime, ForeignKey, String, Text, func, Integer, BigInteger, Numeric
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db import Base
 class User(Base):
     __tablename__ = "users"
@@ -120,7 +120,27 @@ class Match(Base):
     composers: Mapped[list[str]] = mapped_column(JSON, default=list)
     streams: Mapped[int | None] = mapped_column(BigInteger)
     share_percent: Mapped[float | None] = mapped_column(Float)
+    # joined: always loaded with the match, because async sessions can't load it later on access
+    proposal: Mapped["Proposal | None"] = relationship(lazy="joined", passive_deletes=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), 
         server_default=func.now()
     )
+
+# what the user asks one song's rights holder for. One per match, edited in place.
+class Proposal(Base):
+    __tablename__ = "proposals"
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True,
+        default=uuid.uuid4
+    )
+    match_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("matches.id", ondelete="CASCADE"),
+        unique=True
+    )
+    recipient_name: Mapped[str] = mapped_column(String(200))
+    recipient_email: Mapped[str] = mapped_column(String(320))
+    amount: Mapped[float] = mapped_column(Numeric(12, 2, asdecimal=False))
+    payment_url: Mapped[str] = mapped_column(String(500))
+    message: Mapped[str] = mapped_column(Text)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

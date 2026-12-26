@@ -4,10 +4,10 @@ from app.security import SESSION_COOKIE
 from app.storage import MemoryAudioStore
 from tests.conftest import FakeMailer
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 from app.jobs import fail_interrupted_claims
 from app.matching import FakeMatcher, MatcherError, SongMatch
-from app.models import Claim
+from app.models import Claim, Proposal
 
 # The smallest valid-looking WAV header: enough for the server to recognise it as audio.
 WAV = b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 64
@@ -206,3 +206,68 @@ async def test_searches_cut_off_by_a_restart_become_failed(client: AsyncClient, 
     await fail_interrupted_claims(sessionmaker)
     statuses = {c["id"]: c["status"] for c in (await client.get("/api/claims")).json()}
     assert statuses == {cut_off: "failed", finished: "matched"}
+
+
+PROPOSAL = {
+    "recipient_name": "Fixture Records",
+    "recipient_email": "licensing@example.com",
+    "amount": 2000,
+    "payment_url": "https://pay.example.com/krish",
+    "message": "Your song uses my sample.",
+}
+
+
+async def test_proposal_is_saved_marked_sent_and_deleted_with_its_claim(
+    client: AsyncClient, mailer: FakeMailer
+) -> None:
+    await sign_in(client, mailer, "a@example.com")
+    claim_id = (await upload(client)).json()["id"]
+    match = (await client.get(f"/api/claims/{claim_id}")).json()["matches"][0]
+    assert match["proposal"] is None
+
+    url = f"/api/claims/{claim_id}/matches/{match['id']}/proposal"
+    saved = await client.put(url, json=PROPOSAL)
+    assert saved.status_code == 200
+    assert saved.json()["proposal"] == {**PROPOSAL, "sent_at": None}
+
+    assert (await client.put(url, json={**PROPOSAL, "sent": True})).json()["proposal"]["sent_at"]
+    detail = (await client.get(f"/api/claims/{claim_id}")).json()
+    assert next(m for m in detail["matches"] if m["id"] == match["id"])["proposal"]["sent_at"]
+
+    # changing a sent proposal makes it a draft again, and there is still only one
+    edited = (await client.put(url, json={**PROPOSAL, "amount": 1500.5})).json()["proposal"]
+    assert edited["amount"] == 1500.5
+    assert edited["sent_at"] is None
+
+    # updating the estimate leaves the proposal alone
+    patched = await client.patch(f"/api/claims/{claim_id}/matches/{match['id']}", json={"streams": 1, "share_percent": 1})
+    assert patched.json()["proposal"]["amount"] == 1500.5
+
+    assert (await client.delete(f"/api/claims/{claim_id}")).status_code == 204
+    sessionmaker = client._transport.app.state.sessionmaker  # type: ignore[attr-defined]
+    async with sessionmaker() as db:
+        assert (await db.scalars(select(Proposal))).all() == []
+
+
+@pytest.mark.parametrize("bad", [
+    {"payment_url": "javascript:alert(1)"},
+    {"payment_url": "http://pay.example.com"},
+    {"recipient_email": "a@example.com?bcc=b@example.com"},
+    {"amount": 0},
+    {"message": "   "},
+])
+async def test_proposal_inputs_are_validated(client: AsyncClient, mailer: FakeMailer, bad: dict) -> None:
+    await sign_in(client, mailer, "a@example.com")
+    claim_id = (await upload(client)).json()["id"]
+    match_id = (await client.get(f"/api/claims/{claim_id}")).json()["matches"][0]["id"]
+    response = await client.put(f"/api/claims/{claim_id}/matches/{match_id}/proposal", json={**PROPOSAL, **bad})
+    assert response.status_code == 422
+
+
+async def test_cannot_write_a_proposal_on_another_users_match(client: AsyncClient, mailer: FakeMailer) -> None:
+    await sign_in(client, mailer, "a@example.com")
+    claim_id = (await upload(client)).json()["id"]
+    match_id = (await client.get(f"/api/claims/{claim_id}")).json()["matches"][0]["id"]
+    await sign_in(client, mailer, "b@example.com")
+    response = await client.put(f"/api/claims/{claim_id}/matches/{match_id}/proposal", json=PROPOSAL)
+    assert response.status_code == 404
