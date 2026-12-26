@@ -1,13 +1,14 @@
 from typing import Annotated
 from fastapi import APIRouter, Cookie, Request, Response, status, HTTPException
 from fastapi.responses import RedirectResponse
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from app.mail import MailError
 from app.api.deps import CurrentUser, DbSession
 from app.models import LoginToken, Session, User
 from app.schemas import LinkRequest, Message, UserOut
 from app.security import (
     LOGIN_LINK_LIFETIME,
+    MAX_ACTIVE_LINKS,
     SESSION_COOKIE,
     SESSION_LIFETIME,
     hash_token,
@@ -28,6 +29,17 @@ async def request_link(body: LinkRequest, request: Request, db: DbSession) -> Me
         user = User(email=email)
         db.add(user)
         await db.flush()  # sends the INSERT now, so user.id is available below
+
+    active = await db.scalar(
+        select(func.count()).select_from(LoginToken).where(
+            LoginToken.user_id == user.id, LoginToken.used_at.is_(None), LoginToken.expires_at > now()
+        )
+    )
+    if active >= MAX_ACTIVE_LINKS:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many sign-in links requested. Use one you already have, or wait 15 minutes.",
+        )
 
     token = new_token()
     db.add(LoginToken(user_id=user.id, token_hash=hash_token(token), expires_at=now() + LOGIN_LINK_LIFETIME))

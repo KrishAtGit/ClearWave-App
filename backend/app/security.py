@@ -3,6 +3,8 @@ import secrets
 from datetime import UTC, datetime, timedelta
 
 LOGIN_LINK_LIFETIME = timedelta(minutes=15)
+# unused links one address can have at a time, so nobody can flood an inbox through us
+MAX_ACTIVE_LINKS = 5
 SESSION_LIFETIME = timedelta(days=30)
 SESSION_COOKIE = "clearwave_session"
 

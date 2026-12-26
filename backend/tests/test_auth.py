@@ -80,3 +80,16 @@ async def test_logout_ends_the_session(client: AsyncClient, mailer: FakeMailer) 
 async def test_invalid_email_is_rejected(client: AsyncClient) -> None:
     response = await client.post("/api/auth/request-link", json={"email": "not-an-email"})
     assert response.status_code == 422
+
+
+async def test_one_address_cannot_be_flooded_with_links(client: AsyncClient, mailer: FakeMailer) -> None:
+    for _ in range(5):
+        path = await request_link(client, mailer)
+    blocked = await client.post("/api/auth/request-link", json={"email": "krish@example.com"})
+    assert blocked.status_code == 429
+    assert len(mailer.links) == 5
+
+    # other people are unaffected, and using a link frees a slot
+    await request_link(client, mailer, "someone@example.com")
+    await client.get(path)
+    await request_link(client, mailer)
