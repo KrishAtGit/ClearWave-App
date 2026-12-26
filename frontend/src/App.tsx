@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react"
 import SignIn from "./components/SignIn"
 import { ApiError, api , type User } from "./lib/api"
-// import UploadClaim from "./components/UploadForm"
 import Dashboard from "./components/Dashboard"
+import Waveform from "./components/Waveform"
 
 type Auth = {kind:'loading'} 
           | {kind : 'signed-out'} 
@@ -22,6 +22,7 @@ export default function App(){
     {kind:'loading'}
   )
   const [linkExpired] = useState(takeExpiredFlag)
+  const [signOutFailed, setSignOutFailed] = useState(false)
 
   useEffect(() => {
     api
@@ -36,40 +37,80 @@ export default function App(){
     }, [])
     
     async function signOut(){
-      await api.logout()
-      setAuth({kind:'signed-out'})
+      setSignOutFailed(false)
+      try {
+        await api.logout()
+        window.history.replaceState(null, '', '/')
+        setAuth({kind:'signed-out'})
+      } catch (error) {
+        console.error('Signing out failed: ', error)
+        setSignOutFailed(true)
+      }
     }
 
     return (
-      <main className="shell">
+      <>
         <header className="top">
-          <p className="eyebrow">
+          <a className="brand" href="/">
+            <img src="/favicon.svg" alt="" width="32" height="32" />
             ClearWave
-          </p>
+          </a>
           {auth.kind === 'signed-in' && (
             <div className="account">
-              <span>{auth.user.email}</span>
+              <span className="email">{auth.user.email}</span>
               <button type="button" className="link" onClick={signOut}>
-                Sign Out
+                Sign out
               </button>
             </div>
           )}
-
         </header>
 
-        <h1>Your Samples, cleared and paid.</h1>
-
-        {auth.kind === 'loading' && <p className="hint">Loading...</p>}
-        {auth.kind === 'signed-out' && (
-          <>
-          <p className="lede">
-            Upload a sample, find the released songs that use it, reach the people behind them and send a proposal with a payment link attached.
-          </p>
-          <SignIn linkExpired={linkExpired}/>
-          </>
-        )}
-
-        {auth.kind === 'signed-in' && <Dashboard/>}
-      </main>
+        <main>
+          {signOutFailed && <p className="error" role="alert">Could not sign out. Check your connection and try again.</p>}
+          {auth.kind === 'loading' && <p className="hint">Loading...</p>}
+          {auth.kind === 'signed-out' && <Landing linkExpired={linkExpired}/>}
+          {auth.kind === 'signed-in' && <Dashboard/>}
+        </main>
+      </>
     )
+}
+
+function Landing({ linkExpired }: { linkExpired: boolean }) {
+  return (
+    <>
+      <div className="hero">
+        <div>
+          <h1>Find your sample in released songs. Get paid for it.</h1>
+          <p className="lede">
+            Upload a loop or recording you made. ClearWave finds released songs that use it and helps you ask for your share.
+          </p>
+        </div>
+        <SignIn linkExpired={linkExpired}/>
+      </div>
+
+      <figure className="hero-wave">
+        <figcaption>Your sample, inside their song</figcaption>
+        <Waveform mode="found"/>
+      </figure>
+
+      <ol className="steps">
+        <li>
+          <h2>Upload</h2>
+          <p>Add the original audio, up to 20 MB.</p>
+        </li>
+        <li>
+          <h2>Match</h2>
+          <p>See which songs contain it, who released them and where it plays.</p>
+        </li>
+        <li>
+          <h2>Estimate</h2>
+          <p>Enter the stream count and your share to get a rough figure.</p>
+        </li>
+        <li>
+          <h2>Propose</h2>
+          <p>Email the rights holder your fee with your own payment link.</p>
+        </li>
+      </ol>
+    </>
+  )
 }

@@ -2,10 +2,10 @@ import { useState } from "react";
 import {api, type Claim, type ClaimStatus} from "../lib/api";
 
 const STATUS_LABELS: Record<ClaimStatus, string> = {
-    uploaded: "Uploaded",
-    matching: "Matching...",
-    matched: "Matched",
-    failed: "Matching failed"
+    uploaded: "Searching...",
+    matching: "Searching...",
+    matched: "Search done",
+    failed: "Search failed"
 };
 
 function formatSize(bytes: number): string{
@@ -45,20 +45,25 @@ export default function ClaimsList(
     }
 
     if (claims.length === 0){
-        return <p className="hint">No samples yet. Upload one abov to get started.</p>
+        return (
+            <section className="claims empty">
+                <h1>Your samples</h1>
+                <p>No samples yet. Upload one to search released songs for it.</p>
+            </section>
+        );
     }
 
     return(
         <section className="claims">
-            <h2>Your samples</h2>
-            {error && <p className="error">{error}</p>}
+            <h1>Your samples</h1>
+            {error && <p className="error" role="alert">{error}</p>}
             <ul>
                 {claims.map((claim) => (
                     <li key={claim.id} className="claim">
                         <div className="claim-info">
-                            <button className="link claim-title" type="button" onClick={() => onOpen(claim.id)}> {claim.title}</button>
+                            <button className="link claim-title" type="button" onClick={() => onOpen(claim.id)}>{claim.title}</button>
                             <span className="hint">
-                                {claim.original_filename} - {formatSize(claim.size_bytes)} - {" "}
+                                {claim.original_filename} · {formatSize(claim.size_bytes)} ·{" "}
                                 {new Date(claim.created_at).toLocaleDateString()}
                             </span>
                         </div>

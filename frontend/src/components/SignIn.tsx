@@ -1,5 +1,5 @@
 import { useState, type SubmitEvent } from "react";
-import { api } from "../lib/api";
+import { api, ApiError } from "../lib/api";
 
 type FormState =
   | { kind: "idle" }
@@ -18,11 +18,14 @@ export default function SignIn({ linkExpired }: { linkExpired: boolean }) {
       await api.requestLink(email);
       setForm({ kind: "sent", email });
     } catch (error) {
-      console.error("Reuqesting a sign-in link failed: ", error);
+      console.error("Requesting a sign-in link failed: ", error);
       setForm({
         kind: "error",
+        // 429 (too many links) and 503 (mail is down) say what to do; the rest is most likely a typo
         message:
-          "Could not send a link. Check the email address and try again.",
+          error instanceof ApiError && [429, 503].includes(error.status)
+            ? error.message
+            : "Could not send a link. Check the email address and try again.",
       });
     }
   }
@@ -46,7 +49,7 @@ export default function SignIn({ linkExpired }: { linkExpired: boolean }) {
           className="link"
           onClick={() => setForm({ kind: "idle" })}
         >
-          Use different email
+          Use a different email
         </button>
       </section>
     );
@@ -54,9 +57,7 @@ export default function SignIn({ linkExpired }: { linkExpired: boolean }) {
 
   return (
     <form className="card" onSubmit={handleSubmit}>
-        <h2>
-            Sign In 
-        </h2>
+        <h2>Sign in</h2>
         {linkExpired && <p className="notice"> That link has expired or was already used. Please ask for a new one.</p>}
         <label htmlFor="email">Email</label>
         <input 
@@ -71,7 +72,7 @@ export default function SignIn({ linkExpired }: { linkExpired: boolean }) {
         <button type="submit" disabled={form.kind === "sending"}>
             {form.kind==='sending' ? 'Sending...' : 'Email me a sign-in link'}
         </button>
-        {form.kind === 'error' && <p className="error">{form.message}</p>}
+        {form.kind === 'error' && <p className="error" role="alert">{form.message}</p>}
         <p className="hint">
             No password needed. New here? Signing in creates your account.
         </p>        

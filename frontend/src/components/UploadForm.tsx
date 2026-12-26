@@ -70,6 +70,7 @@ export default function UploadClaim({
             <input
                 id="sample-file"
                 type="file"
+                className="drop"
                 accept="audio/*,.wav,.mp3,.flac,.ogg,.aif,.aiff,.m4a"
                 required
                 disabled={uploading}
@@ -84,7 +85,7 @@ export default function UploadClaim({
                 type="text"
                 required
                 maxLength={200}
-                placeholder="Weird ahh drums"
+                placeholder="Dusty drum loop"
                 value={title}
                 disabled={uploading}
                 onChange={
@@ -92,13 +93,13 @@ export default function UploadClaim({
                 }    
             />
 
-            <button type="submit" disabled={uploading || !file}>
+            <button type="submit" disabled={uploading}>
                 {uploading ? "Uploading..." : "Upload sample"}
             </button>
 
-            {upload.kind == "error" && <p className="error">{upload.message}</p>}
+            {upload.kind == "error" && <p className="error" role="alert">{upload.message}</p>}
             <p className="hint">
-                WAV, MP3, FLAC, OGG, AIFF or M4A, with up to {MAX_UPLOAD_MB} MB only.
+                WAV, MP3, FLAC, OGG, AIFF or M4A, up to {MAX_UPLOAD_MB} MB.
             </p>
         </form>
     );
