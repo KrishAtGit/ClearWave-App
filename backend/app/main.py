@@ -1,19 +1,23 @@
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import SQLAlchemyError
 from app.api.auth import router as auth_router
 from app.api.routes import router
 from app.config import Settings, get_settings
 from app.db import make_sessionmaker
-from app.mail import ConsoleMailer
+from app.jobs import fail_interrupted_claims
 from app.api.claims import router as claims_router
 from app.storage import BlobAudioStore
 from app.matching import FakeMatcher, Matcher
 from app.acrcloud import ACRCloudMatcher
 from app.mail import ConsoleMailer, Mailer, ResendMailer
+
+log = logging.getLogger(__name__)
 
 
 def make_matcher(settings: Settings) -> Matcher:
@@ -56,6 +60,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings.storage_connection_string,
             settings.storage_container
         )
+        try:
+            await fail_interrupted_claims(app.state.sessionmaker)
+        except (SQLAlchemyError, OSError) as error:
+            # the app still starts without a database, and /api/health reports it
+            log.warning("Could not check for interrupted claims: %s", error)
         # dividing between application startup and shutdown
         yield 
         await app.state.matcher.close()

@@ -4,7 +4,10 @@ from app.security import SESSION_COOKIE
 from app.storage import MemoryAudioStore
 from tests.conftest import FakeMailer
 import pytest
-from app.matching import FakeMatcher, MatcherError
+from sqlalchemy import update
+from app.jobs import fail_interrupted_claims
+from app.matching import FakeMatcher, MatcherError, SongMatch
+from app.models import Claim
 
 # The smallest valid-looking WAV header: enough for the server to recognise it as audio.
 WAV = b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 64
@@ -165,3 +168,41 @@ async def test_cannot_edit_another_users_match(client: AsyncClient, mailer: Fake
         json={"streams": 1, "share_percent": 1},
     )
     assert response.status_code == 404
+
+
+async def test_a_failed_search_can_be_retried(
+    client: AsyncClient, mailer: FakeMailer, matcher: FakeMatcher, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def unsaveable(audio: bytes) -> list[SongMatch]:
+        return [SongMatch(title=None, artists=[])]  # type: ignore[arg-type]
+
+    await sign_in(client, mailer, "a@example.com")
+    with monkeypatch.context() as patch:
+        patch.setattr(matcher, "find_matches", unsaveable)
+        claim_id = (await upload(client)).json()["id"]
+    # the search worked but saving didn't: that is a failure too, not a claim stuck on "matching"
+    assert (await client.get(f"/api/claims/{claim_id}")).json()["status"] == "failed"
+
+    assert (await client.post(f"/api/claims/{claim_id}/match")).status_code == 202
+    detail = (await client.get(f"/api/claims/{claim_id}")).json()
+    assert detail["status"] == "matched"
+    assert len(detail["matches"]) == 2
+
+    # nothing left to retry
+    assert (await client.post(f"/api/claims/{claim_id}/match")).status_code == 409
+    await sign_in(client, mailer, "b@example.com")
+    assert (await client.post(f"/api/claims/{claim_id}/match")).status_code == 404
+
+
+async def test_searches_cut_off_by_a_restart_become_failed(client: AsyncClient, mailer: FakeMailer) -> None:
+    await sign_in(client, mailer, "a@example.com")
+    cut_off = (await upload(client)).json()["id"]
+    sessionmaker = client._transport.app.state.sessionmaker  # type: ignore[attr-defined]
+    async with sessionmaker() as db:
+        await db.execute(update(Claim).values(status="matching"))
+        await db.commit()
+    finished = (await upload(client)).json()["id"]
+
+    await fail_interrupted_claims(sessionmaker)
+    statuses = {c["id"]: c["status"] for c in (await client.get("/api/claims")).json()}
+    assert statuses == {cut_off: "failed", finished: "matched"}

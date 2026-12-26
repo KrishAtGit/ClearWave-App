@@ -3,7 +3,7 @@ from datetime import timedelta
 from typing import Annotated
 from azure.core.exceptions import AzureError
 from fastapi import APIRouter, BackgroundTasks, Form, HTTPException, Request,Response, UploadFile, status
-from sqlalchemy import select 
+from sqlalchemy import select, update
 from app.api.deps import CurrentUser, DbSession
 from app.audio import detect_audio
 from app.models import Claim, User, Match
@@ -121,6 +121,43 @@ async def get_claim(
         payout_per_stream=payout,
         payout_source=PAYOUT_SOURCE,   
     )
+
+@router.post("/{claim_id}/match", status_code=status.HTTP_202_ACCEPTED, response_model=ClaimOut)
+async def retry_matching(
+    claim_id: uuid.UUID,
+    user: CurrentUser,
+    db: DbSession,
+    request: Request,
+    background_tasks: BackgroundTasks,
+) -> Claim:
+    claim = await get_own_claim(db, user, claim_id)
+    try:
+        audio = await request.app.state.audio_store.read(claim.audio_key)
+    except AzureError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not read the audio file, please try again shortly"
+        ) from error
+
+    # one statement, so clicking twice can't start (and pay for) two searches
+    restarted = await db.scalar(
+        update(Claim).where(Claim.id == claim.id, Claim.status == "failed").values(status="uploaded").returning(Claim.id)
+    )
+    if restarted is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only a failed search can be retried"
+        )
+    await db.commit()
+    await db.refresh(claim)
+    background_tasks.add_task(
+        match_claim,
+        request.app.state.sessionmaker,
+        request.app.state.matcher,
+        claim.id,
+        audio,
+    )
+    return claim
 
 @router.patch("/{claim_id}/matches/{match_id}", response_model=MatchOut)
 async def update_match_estimate(

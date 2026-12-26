@@ -8,8 +8,9 @@ from app.security import now
 
 class AudioStore(Protocol):
     async def save(self, key: str, data: bytes, content_type: str) -> None: ...
-    async def delete(self, ky: str)-> None: ...
-    def signed_url(slf, key: str, expires_in: timedelta) -> str: ...
+    async def read(self, key: str) -> bytes: ...
+    async def delete(self, key: str)-> None: ...
+    def signed_url(self, key: str, expires_in: timedelta) -> str: ...
     async def close(self) -> None: ...
 
 class BlobAudioStore:
@@ -36,6 +37,10 @@ class BlobAudioStore:
             overwrite=True, 
             content_settings=ContentSettings(content_type=content_type)
         )
+
+    async def read(self, key: str) -> bytes:
+        blob = await self._service.get_blob_client(self._container, key).download_blob()
+        return await blob.readall()
 
     async def delete(self, key: str) -> None:
         try:
@@ -66,6 +71,9 @@ class MemoryAudioStore:
 
     async def save(self, key: str, data: bytes, content_type: str) -> None:
         self.files[key] = data
+
+    async def read(self, key: str) -> bytes:
+        return self.files[key]
 
     async def delete(self, key: str) -> None:
         self.files.pop(key, None)
