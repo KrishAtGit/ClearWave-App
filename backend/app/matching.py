@@ -28,15 +28,15 @@ class FakeMatcher:
     async def find_matches(self, audio: bytes) -> list[SongMatch]:
         return[
             SongMatch(
-                title="Song 1",
-                artists=["X-Band"],
-                album="X-album",
-                label="X-Label",
-                release_date="12-12-12",
-                isrc="ABCDEGHIJKLMNOP",
-                score=81,
+                title="Midnight Placeholder",
+                artists=["The Test Tones"],
+                album="Sine Language",
+                label="Fixture Records",
+                release_date="2019-03-08",
+                isrc="ZZFAK1900001",
+                score=96,
                 offset_seconds=29.1,
-                composers=["A. IDK-1, B. IDK-2"],
+                composers=["A. Sample", "B. Example"],
 
             ),
             SongMatch(
@@ -45,7 +45,7 @@ class FakeMatcher:
                 album=None,
                 label="Demo Music Group",
                 release_date="2022-09-30",
-                isrc="XYXYXYXYYXYXYXY",
+                isrc="ZZFAK2200002",
                 score=81,
                 offset_seconds=12.0,
             )

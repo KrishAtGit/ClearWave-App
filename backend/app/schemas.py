@@ -48,8 +48,6 @@ class MatchOut(BaseModel):
 class ClaimDetail(ClaimOut):
     audio_url: str
     matches: list[MatchOut]
-    audio_url: str
-    matches: list[MatchOut]
     payout_per_stream: float
     payout_source: str
 
