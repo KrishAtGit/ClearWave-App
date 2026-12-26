@@ -9,12 +9,24 @@ type ClaimsState =
   | { kind: "error"; message: string }
   | { kind: "ready"; claims: Claim[] };
 
+// the open sample lives in the address (/claims/<id>), so refresh and the back button work
+function claimIdFromPath(): string | null {
+  return window.location.pathname.match(/^\/claims\/([^/]+)$/)?.[1] ?? null;
+}
+
 export default function Dashboard() {
   const [state, setState] = useState<ClaimsState>({ kind: "loading" });
-  const [openClaimId, setOpenClaimId] = useState<string | null>(null);
-  const [refreshKey, setRefreshKey] = useState(0);
+  const [openClaimId, setOpenClaimId] = useState(claimIdFromPath);
 
   useEffect(() => {
+    const onPopState = () => setOpenClaimId(claimIdFromPath());
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  useEffect(() => {
+    // the list loads again each time a sample is closed, because its status may have changed
+    if (openClaimId !== null) return;
     let ignore = false;
     api
       .listClaims()
@@ -33,15 +45,12 @@ export default function Dashboard() {
     return () => {
       ignore = true;
     };
-  }, [refreshKey]);
+  }, [openClaimId]);
 
-  function handleUploaded(claim: Claim) {
-    setOpenClaimId(claim.id);
-  }
-
-  function handleBack() {
-    setOpenClaimId(null);
-    setRefreshKey((key) => key + 1)
+  function open(claimId: string | null) {
+    window.history.pushState(null, "", claimId ? `/claims/${claimId}` : "/");
+    window.scrollTo(0, 0);
+    setOpenClaimId(claimId);
   }
 
   function handleDeleted(id: string){
@@ -60,15 +69,15 @@ export default function Dashboard() {
   }
 
   if(openClaimId != null) {
-    return <ClaimPage claimId={openClaimId} onBack={handleBack} />;
+    return <ClaimPage key={openClaimId} claimId={openClaimId} onBack={() => open(null)} />;
   }
 
   return (
-    <>
-    <UploadClaim onUploaded={handleUploaded}/>
+    <div className="dashboard">
+    <UploadClaim onUploaded={(claim) => open(claim.id)}/>
     {state.kind === "loading" && <p className="hint">Loading your samples...</p>}
-    {state.kind === "error" && <p className="error">{state.message}</p>}
-    {state.kind === "ready" && <ClaimsList claims = {state.claims} onDeleted={handleDeleted} onOpen={setOpenClaimId}/>}
-    </>
+    {state.kind === "error" && <p className="error" role="alert">{state.message}</p>}
+    {state.kind === "ready" && <ClaimsList claims = {state.claims} onDeleted={handleDeleted} onOpen={open}/>}
+    </div>
   );
 }
