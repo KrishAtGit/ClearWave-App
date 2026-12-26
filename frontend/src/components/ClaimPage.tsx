@@ -6,6 +6,8 @@ import {
   type Match,
 } from "../lib/api";
 import EstimateForm from "./EstimateForm";
+import ProposalSection from "./ProposalSection";
+import Waveform from "./Waveform";
 // how often to re-check while matching is running
 const POLL_MS = 2000;
 
@@ -40,6 +42,11 @@ function formatOffset(seconds: number): string {
   return `${minutes}:${rest}`;
 }
 
+// opening a sample replaces the whole page, so move screen reader and keyboard focus to its title
+function focusTitle(element: HTMLElement | null) {
+  element?.focus();
+}
+
 function isWorking(status: ClaimStatus): boolean {
   return status === "uploaded" || status === "matching";
 }
@@ -53,6 +60,10 @@ export default function ClaimPage({
 }) {
   const [state, setState] = useState<PageState>({ kind: "loading" });
   const refreshedAudio = useRef(false);
+  // counts retries; a change starts the polling below again
+  const [attempt, setAttempt] = useState(0);
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
 
   useEffect(() => {
     let ignore = false;
@@ -96,7 +107,21 @@ export default function ClaimPage({
       ignore = true;
       window.clearTimeout(timer);
     };
-  }, [claimId]);
+  }, [claimId, attempt]);
+
+  async function handleRetry() {
+    setRetrying(true);
+    setRetryError(null);
+    try {
+      await api.retryMatching(claimId);
+      setAttempt((n) => n + 1);
+    } catch (err) {
+      console.error("Retrying the search failed: ", err);
+      setRetryError(err instanceof Error ? err.message : "Could not start the search. Please try again.");
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   async function refreshAudioLink(){
     if (refreshedAudio.current)
@@ -140,7 +165,7 @@ export default function ClaimPage({
         <button type="button" className="link" onClick={onBack}>
           ← All samples
         </button>
-        <p className="error">{state.message}</p>
+        <p className="error" role="alert">{state.message}</p>
       </section>
     );
   }
@@ -155,37 +180,45 @@ export default function ClaimPage({
       </button>
 
       <header>
-        <h2>{claim.title}</h2>
+        <h1 tabIndex={-1} ref={focusTitle}>{claim.title}</h1>
         <p className="hint">{claim.original_filename}</p>
       </header>
 
       <audio controls preload="none" src={claim.audio_url} onError={refreshAudioLink}/>
 
       {isWorking(claim.status) && (
-        <p className="hint" aria-live="polite">
-          Searching released songs for your sample...
-        </p>
+        <div className="searching" role="status">
+          <Waveform mode="searching" />
+          <p>Searching released songs for your sample...</p>
+        </div>
       )}
       {claim.status === "failed" && (
-        <p className="error">
-          Matching failed. Please try uploading the sample again later.
-        </p>
+        <div className="notice">
+          <p>The search did not finish. Your audio is saved, so you can run it again.</p>
+          <button type="button" disabled={retrying} onClick={handleRetry}>
+            {retrying ? "Starting..." : "Search again"}
+          </button>
+          {retryError && <p className="error" role="alert">{retryError}</p>}
+        </div>
       )}
       {claim.status === "matched" && songs.length === 0 && (
-        <p className="hint">No released songs found containing this sample.</p>
+        <p className="notice">
+          No released songs found with this sample. A longer or cleaner recording of it may give a better result.
+        </p>
       )}
 
       {songs.length > 0 && (
         <>
-          <h3>
+          <h2 className="found">
             Found in {songs.length} {songs.length === 1 ? "song" : "songs"}
-          </h3>
+          </h2>
           <ul className="songs">
             {songs.map((group) => (
               <SongCard 
               key={group.main.id} 
               group={group} 
               claimId={claim.id}
+              sampleTitle={claim.title}
               payoutPerStream={claim.payout_per_stream}
               payoutSource={claim.payout_source}
               onSaved={handleMatchSaved}
@@ -201,12 +234,14 @@ export default function ClaimPage({
 function SongCard({
   group,
   claimId,
+  sampleTitle,
   payoutPerStream,
   payoutSource,
   onSaved,
 }: {
   group: SongGroup;
   claimId: string;
+  sampleTitle: string;
   payoutPerStream: number;
   payoutSource: string;
   onSaved: (updated: Match) => void;
@@ -221,16 +256,16 @@ function SongCard({
     <li className="song">
       <div className="song-head">
         <div>
-          <strong>{main.title}</strong>
-          <span>{main.artists.join(", ")}</span>
+          <h3>{main.title}</h3>
+          <p>{main.artists.join(", ")}</p>
         </div>
-        <span className="score">Confidence {main.score}</span>
+        <span className="score">{main.score}% match</span>
       </div>
 
       {details && <p className="hint">{details}</p>}
       {main.offset_seconds !== null && (
-        <p className="hint">
-          Your sample appears at {formatOffset(main.offset_seconds)}
+        <p className="offset">
+          Your sample plays at <strong>{formatOffset(main.offset_seconds)}</strong>
         </p>
       )}
       {main.composers.length > 0 && (
@@ -265,14 +300,16 @@ function SongCard({
           {otherReleases.length === 1 ? "release" : "releases"}
         </p>
       )}
-      <EstimateForm
-        claimId={claimId}
-        match={main}
-        payoutPerStream={payoutPerStream}
-        payoutSource={payoutSource}
-        onSaved={onSaved}
-      />
-
+      <div className="panels">
+        <EstimateForm
+          claimId={claimId}
+          match={main}
+          payoutPerStream={payoutPerStream}
+          payoutSource={payoutSource}
+          onSaved={onSaved}
+        />
+        <ProposalSection claimId={claimId} sampleTitle={sampleTitle} match={main} onSaved={onSaved} />
+      </div>
     </li>
   );
 }

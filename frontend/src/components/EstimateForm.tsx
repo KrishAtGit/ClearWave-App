@@ -1,8 +1,6 @@
 import { useState, type SubmitEvent } from "react";
 import { api, type Match } from "../lib/api";
-
-// formats numbers as US dollars: 2100000 -> "$2,100,000.00"
-const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+import { money } from "../lib/format";
 
 export default function EstimateForm({
   claimId,
@@ -55,10 +53,10 @@ export default function EstimateForm({
     match.estimated_value !== null && match.streams !== null && match.share_percent !== null;
 
   return (
-    <form className="estimate" onSubmit={handleSubmit}>
-      <h4>Royalty estimate</h4>
+    <form className="panel" onSubmit={handleSubmit} aria-labelledby={`estimate-${match.id}`}>
+      <h3 id={`estimate-${match.id}`}>Royalty estimate</h3>
 
-      <div className="estimate-fields">
+      <div className="fields">
         <div className="field">
           <label htmlFor={`streams-${match.id}`}>Streams</label>
           <input
@@ -71,7 +69,7 @@ export default function EstimateForm({
           />
         </div>
         <div className="field">
-          <label htmlFor={`share-${match.id}`}>Sample share %</label>
+          <label htmlFor={`share-${match.id}`}>Your share in %</label>
           <input
             id={`share-${match.id}`}
             type="number"
@@ -99,11 +97,11 @@ export default function EstimateForm({
       <button type="submit" disabled={saving}>
         {saving ? "Calculating..." : "Calculate estimate"}
       </button>
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
 
       {hasEstimate && (
         <div className="estimate-result" aria-live="polite">
-          <p className="estimate-total">≈ {money.format(match.estimated_value!)}</p>
+          <p className="estimate-total">About {money.format(match.estimated_value!)}</p>
           <p className="hint">
             {match.streams!.toLocaleString()} streams × ${payoutPerStream} per stream × {match.share_percent}% share
           </p>
