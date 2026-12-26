@@ -3,6 +3,9 @@ from typing import Any
 from app.matching import MatcherError, SongMatch
 
 IDENTIFY_PATH = "/v1/identify"
+# ACRCloud rejects samples over 5 MB (error 3016) and only needs 10-20 seconds, so longer files are cut.
+# shortcut: an M4A over 5 MB with its index at the end can't be read once cut, use ffmpeg if that comes up
+MAX_SAMPLE_BYTES = 5_000_000
 
 def parse_song(item: dict[str, Any]) -> SongMatch:
     external = item.get("external_metadata") or {}
@@ -56,6 +59,7 @@ class ACRCloudMatcher:
         return base64.b64encode(digest).decode()
 
     async def find_matches(self, audio: bytes) -> list[SongMatch]:
+        audio = audio[:MAX_SAMPLE_BYTES]
         timestamp = str(int(time.time()))
         form = {
             "access_key": self._access_key,
@@ -83,7 +87,7 @@ class ACRCloudMatcher:
             return []
 
         if code != 0:
-            raise MatcherError(f"ACRCloud error {code}: {status.get("msg")}")
+            raise MatcherError(f"ACRCloud error {code}: {status.get('msg')}")
 
         music = (body.get("metadata") or {}).get("music") or []
         return [parse_song(item) for item in music]

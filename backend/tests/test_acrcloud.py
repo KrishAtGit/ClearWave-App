@@ -1,5 +1,5 @@
 import httpx, pytest
-from app.acrcloud import ACRCloudMatcher
+from app.acrcloud import MAX_SAMPLE_BYTES, ACRCloudMatcher
 from app.matching import MatcherError
 
 SUCCESS = {
@@ -75,3 +75,11 @@ async def test_api_errors_raise_matcher_error() -> None:
     bad_key = {"status": {"code": 3001, "msg": "Missing/Invalid Access Key"}}
     with pytest.raises(MatcherError, match="3001"):
         await matcher_replying(bad_key).find_matches(b"x")
+
+
+async def test_long_samples_are_cut_to_what_acrcloud_accepts() -> None:
+    seen: list[httpx.Request] = []
+    await matcher_replying(SUCCESS, seen).find_matches(b"x" * (MAX_SAMPLE_BYTES + 1000))
+    # the form around the audio adds a little, but far less than the 1000 bytes that were cut
+    assert b"x" * MAX_SAMPLE_BYTES in seen[0].content
+    assert b"x" * (MAX_SAMPLE_BYTES + 1) not in seen[0].content
