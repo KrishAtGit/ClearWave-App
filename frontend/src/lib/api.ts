@@ -61,10 +61,10 @@ function post<T>(path: string, body?: unknown): Promise<T> {
   })
 }
 
-// patch helper - sends a json body with patch: "change part of an existing thing"
-function patch<T>(path: string, body: unknown): Promise<T>{
+// sends a json body with patch ("change part of an existing thing") or put ("save this whole thing")
+function send<T>(method: 'PATCH' | 'PUT', path: string, body: unknown): Promise<T>{
   return request<T>(path, {
-    method: 'PATCH',
+    method,
     headers: { 'Content-Type' : 'application/json' },
     body: JSON.stringify(body),
   })
@@ -108,7 +108,19 @@ export interface Match {
   streams: number | null
   share_percent: number | null
   estimated_value: number | null
+  proposal: Proposal | null
 }
+
+export interface Proposal {
+  recipient_name: string
+  recipient_email: string
+  amount: number
+  payment_url: string
+  message: string
+  sent_at: string | null
+}
+
+export type ProposalInput = Omit<Proposal, 'sent_at'> & { sent: boolean }
 
 export interface ClaimDetail extends Claim {
   audio_url: string
@@ -136,8 +148,11 @@ export const api = {
     method: 'DELETE'
   }),
   updateEstimate: (claimId: string, matchId: string, streams: number, sharePercent: number) =>
-    patch<Match>(`/api/claims/${claimId}/matches/${matchId}`, {
+    send<Match>('PATCH', `/api/claims/${claimId}/matches/${matchId}`, {
       streams,
       share_percent: sharePercent,
     }),
+  retryMatching: (id: string) => post<Claim>(`/api/claims/${id}/match`),
+  saveProposal: (claimId: string, matchId: string, proposal: ProposalInput) =>
+    send<Match>('PUT', `/api/claims/${claimId}/matches/${matchId}/proposal`, proposal),
 }
